@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Write the loaf-robot entry image to the output directory.
+
+The artwork (entry.jpg, shipped beside this file) shows a tiny flour-dusted
+kitchen robot hoisting a lopsided sourdough wider than itself on a tilting
+board: one eye squints proudly at the viewer, the other watches the loaf
+start to slide. One wheel is lifted to counterbalance.
+"""
+
+import os
+import struct
+import sys
+from pathlib import Path
+
+MAX_BYTES = 1_048_576  # 1 MiB gate
+MAX_DIM = 1024
+
+
+def jpeg_dimensions(data: bytes) -> tuple[int, int]:
+    if len(data) < 4 or data[:2] != b"\xff\xd8":
+        raise ValueError("entry.jpg is not a JPEG file")
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            raise ValueError("corrupt JPEG marker stream")
+        marker = data[i + 1]
+        if marker in (0xC0, 0xC1, 0xC2):  # start of frame
+            height, width = struct.unpack(">HH", data[i + 5 : i + 9])
+            return width, height
+        if marker == 0xD9 or marker == 0xDA:
+            break
+        length = struct.unpack(">H", data[i + 2 : i + 4])[0]
+        i += 2 + length
+    raise ValueError("no JPEG start-of-frame found")
+
+
+def main() -> int:
+    here = Path(__file__).resolve().parent
+    data = (here / "entry.jpg").read_bytes()
+    if len(data) > MAX_BYTES:
+        raise ValueError(f"entry.jpg is {len(data)} bytes, over the 1 MiB gate")
+    width, height = jpeg_dimensions(data)
+    if width > MAX_DIM or height > MAX_DIM:
+        raise ValueError(f"entry.jpg is {width}x{height}, over the 1024 gate")
+    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "entry.png").write_bytes(data)
+    print(f"wrote {out_dir / 'entry.png'} ({width}x{height}, {len(data)} bytes)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
